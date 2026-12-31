@@ -1,9 +1,10 @@
-"""FastAPI service for real-time UPI fraud scoring."""
+"""FastAPI service for real-time UPI fraud scoring with Payee Reputation & Graph Intelligence."""
 
 from __future__ import annotations
 
 import json
 import random
+import re
 import time
 import uuid
 from collections import defaultdict, deque
@@ -25,6 +26,7 @@ ISO_MODEL_PATH = BASE_DIR / "iso_model.joblib"
 FEATURES_PATH = BASE_DIR / "features.json"
 
 VELOCITY_WINDOW_SECONDS = 10 * 60
+FAN_IN_WINDOW_SECONDS = 60 * 60  # 1 hour window for unique senders -> same payee
 HISTORY_LIMIT = 50
 HISTORY_RETURN_LIMIT = 30
 
@@ -41,12 +43,74 @@ NORMAL_AMOUNT_STD = 1532.1446679960002
 
 SCENARIOS = ("legit", "traveler", "wave1", "wave2", "wave3", "wave4")
 
+VALID_UPI_HANDLES = {
+    "okaxis", "okhdfcbank", "okicici", "oksbi", "ybl", "ibl", "axl",
+    "paytm", "upi", "apl", "abfspay", "icici", "sbi", "hdfcbank", "axisbank",
+    "kotak", "pnb", "bob", "idfcbank", "indus", "federal", "airtel", "jio",
+}
+
+# ---------------------------------------------------------------------------
+# Simulated PSP / Bank Payee Reputation Registry
+# (In production, this plugs into NPCI, bank KYC DB, and I4C/1930 APIs)
+# ---------------------------------------------------------------------------
+PAYEE_REGISTRY: dict[str, dict[str, Any]] = {
+    "swiggy@okaxis": {
+        "account_age_days": 1420,
+        "is_verified_merchant": True,
+        "category": "Food & Delivery",
+        "cybercrime_reports": 0,
+        "base_fan_in_1h": 3,
+    },
+    "flipkart.refund@okaxis": {
+        "account_age_days": 1850,
+        "is_verified_merchant": True,
+        "category": "E-Commerce",
+        "cybercrime_reports": 0,
+        "base_fan_in_1h": 4,
+    },
+    "apollohospital@okhdfcbank": {
+        "account_age_days": 2100,
+        "is_verified_merchant": True,
+        "category": "Healthcare",
+        "cybercrime_reports": 0,
+        "base_fan_in_1h": 2,
+    },
+    "indigo@okaxis": {
+        "account_age_days": 1950,
+        "is_verified_merchant": True,
+        "category": "Airlines",
+        "cybercrime_reports": 0,
+        "base_fan_in_1h": 5,
+    },
+    "rahul@oksbi": {
+        "account_age_days": 780,
+        "is_verified_merchant": False,
+        "category": "Personal",
+        "cybercrime_reports": 0,
+        "base_fan_in_1h": 1,
+    },
+    "amit.mule@ybl": {
+        "account_age_days": 2,  # Created 2 days ago
+        "is_verified_merchant": False,
+        "category": "Personal (Unverified)",
+        "cybercrime_reports": 0,
+        "base_fan_in_1h": 42,  # Classic mule fan-in spike
+    },
+    "rohit.k@okicici": {
+        "account_age_days": 5,
+        "is_verified_merchant": False,
+        "category": "Personal (Unverified)",
+        "cybercrime_reports": 7,  # Reported on 1930 / I4C
+        "base_fan_in_1h": 19,
+    },
+}
+
 LEGIT_PAYEES = [
     "swiggy@okaxis",
-    "zomato@okhdfcbank",
-    "bigbasket@ybl",
-    "jio@paytm",
-    "irctc@upi",
+    "flipkart.refund@okaxis",
+    "apollohospital@okhdfcbank",
+    "indigo@okaxis",
+    "rahul@oksbi",
     "cafe@okicici",
     "metro@okaxis",
     "kirana@ybl",
@@ -61,13 +125,12 @@ TRAVEL_PAYEES = [
 ]
 
 FRAUD_PAYEES = [
+    "amit.mule@ybl",
+    "rohit.k@okicici",
     "quickcash@ybl",
     "refund-help@okaxis",
     "kyc-update@paytm",
     "collect-now@okicici",
-    "transfer-fast@upi",
-    "pay-now@okhdfcbank",
-    "refund-desk@ybl",
 ]
 
 xgb_model: Any = None
@@ -78,6 +141,8 @@ iso_max: float = 0.0
 _artifacts_loaded = False
 
 velocity_windows: dict[str, deque[float]] = defaultdict(deque)
+# Maps payee -> deque of (timestamp, sender_user_id) for live fan-in tracking
+payee_fan_in_windows: dict[str, deque[tuple[float, str]]] = defaultdict(deque)
 history: list[dict[str, Any]] = []
 latencies: list[float] = []
 decision_counts: dict[str, int] = {"ALLOW": 0, "STEP_UP": 0, "BLOCK": 0}
@@ -145,6 +210,43 @@ def _update_velocity(user_id: str) -> int:
     return len(window)
 
 
+def _update_payee_fan_in(payee: str, user_id: str) -> int:
+    """Count unique senders paying this UPI ID within the last 60 minutes."""
+    now = time.time()
+    vpa = payee.strip().lower()
+    window = payee_fan_in_windows[vpa]
+    cutoff = now - FAN_IN_WINDOW_SECONDS
+    while window and window[0][0] <= cutoff:
+        window.popleft()
+    window.append((now, user_id))
+    unique_senders = {sender for _, sender in window}
+    return len(unique_senders)
+
+
+def _get_payee_profile(payee: str, live_fan_in: int = 1) -> dict[str, Any]:
+    """Fetch payee reputation metadata (age, merchant KYC, 1930 reports, fan-in)."""
+    vpa = payee.strip().lower()
+    record = PAYEE_REGISTRY.get(vpa)
+    if record is not None:
+        return {
+            "payee": vpa,
+            "account_age_days": int(record["account_age_days"]),
+            "is_verified_merchant": bool(record["is_verified_merchant"]),
+            "category": str(record["category"]),
+            "cybercrime_reports": int(record["cybercrime_reports"]),
+            "unique_senders_1h": int(record["base_fan_in_1h"]) + live_fan_in,
+        }
+    # Unknown personal UPI ID not yet in registry — neutral baseline, tracked live
+    return {
+        "payee": vpa,
+        "account_age_days": 120,
+        "is_verified_merchant": False,
+        "category": "Personal (Unverified)",
+        "cybercrime_reports": 0,
+        "unique_senders_1h": live_fan_in,
+    }
+
+
 def _decision_for_score(score: int) -> str:
     if score >= 80:
         return "BLOCK"
@@ -153,10 +255,34 @@ def _decision_for_score(score: int) -> str:
     return "ALLOW"
 
 
+def _validate_vpa(payee: str) -> list[str]:
+    """Pure technical syntax & NPCI handle check (no keyword blocking)."""
+    vpa = payee.strip().lower()
+    if "@" not in vpa or vpa.count("@") != 1:
+        return ["Invalid UPI ID format"]
+    local, handle = vpa.split("@", 1)
+    if (
+        not local
+        or not handle
+        or local.startswith(".")
+        or local.endswith(".")
+        or ".." in local
+        or not re.fullmatch(r"[a-z0-9.\-_]+", local)
+        or not re.fullmatch(r"[a-z0-9]+", handle)
+    ):
+        return ["Malformed UPI ID syntax"]
+    if handle not in VALID_UPI_HANDLES:
+        return [f"Unrecognized UPI handle (@{handle})"]
+    return []
+
+
 def _score_transaction(transaction: TransactionRequest) -> dict[str, Any]:
     started_at = time.perf_counter()
 
     window_count = _update_velocity(transaction.user_id)
+    live_fan_in = _update_payee_fan_in(transaction.payee, transaction.user_id)
+    profile = _get_payee_profile(transaction.payee, live_fan_in=live_fan_in)
+
     feature_values = {
         feature: getattr(transaction, feature) for feature in features
     }
@@ -189,6 +315,49 @@ def _score_transaction(transaction: TransactionRequest) -> dict[str, Any]:
     reasons: list[str] = []
     txn_count_10m = int(feature_values["txn_count_10m"])
 
+    # 1. Technical VPA format & NPCI handle check (no keyword blocking)
+    vpa_errors = _validate_vpa(transaction.payee)
+    if vpa_errors:
+        score = max(score, 85)
+        reasons.extend(vpa_errors)
+
+    # 2. Crowd-sourced / Cybercrime Reports (1930 / I4C)
+    if profile["cybercrime_reports"] >= 3:
+        score = max(score, 95)
+        reasons.append(f"Reported on 1930/I4C ({profile['cybercrime_reports']} complaints)")
+    elif profile["cybercrime_reports"] > 0:
+        score = max(score, 70)
+        reasons.append(f"Prior cybercrime report ({profile['cybercrime_reports']})")
+
+    # 3. Fan-In Velocity (mule account signature: many unique strangers -> 1 VPA)
+    if not profile["is_verified_merchant"]:
+        if profile["unique_senders_1h"] >= 25:
+            score = max(score, 85)
+            reasons.append(f"Mule fan-in spike ({profile['unique_senders_1h']} unique senders/1h)")
+        elif profile["unique_senders_1h"] >= 12:
+            score = max(score, 60)
+            reasons.append(f"Elevated fan-in ({profile['unique_senders_1h']} unique senders/1h)")
+
+    # 4. Account Age (newly created unverified account)
+    if not profile["is_verified_merchant"]:
+        if profile["account_age_days"] <= 7:
+            score = max(score, 60)
+            reasons.append(f"New receiving account ({profile['account_age_days']} days old)")
+            if transaction.amt_zscore > 3 or transaction.is_vpa_pasted == 1:
+                score = max(score, 82)
+                reasons.append("High risk to newly created account")
+
+    # 5. Verified Merchant Registry Discount
+    # (Legitimate KYC-verified merchants like hospitals/airlines don't get penalized for high amounts)
+    if (
+        profile["is_verified_merchant"]
+        and profile["cybercrime_reports"] == 0
+        and transaction.is_active_call == 0
+        and transaction.is_vpn == 0
+    ):
+        score = min(score, 30)
+
+    # 6. Behavioural & Device Hard Rules
     if transaction.is_active_call == 1 and transaction.is_vpa_pasted == 1:
         if score < HARD_RULE_CALL_AND_PASTE:
             score = HARD_RULE_CALL_AND_PASTE
@@ -229,6 +398,7 @@ def _score_transaction(transaction: TransactionRequest) -> dict[str, Any]:
         "reasons": reasons,
         "latency_ms": float(latency_ms),
         "wave": str(transaction.wave),
+        "payee_intel": profile,
     }
 
     history.append(result)
@@ -428,6 +598,25 @@ SCENARIO_GENERATORS: dict[str, Callable[[], list[TransactionRequest]]] = {
     "wave3": _generate_wave3,
     "wave4": _generate_wave4,
 }
+
+
+@app.get("/health")
+async def health_endpoint() -> dict[str, str]:
+    return {"status": "ok"}
+
+
+@app.get("/v1/models")
+async def list_models_endpoint() -> dict[str, list[Any]]:
+    return {"data": []}
+
+
+@app.get("/payee/{payee}")
+async def payee_intel_endpoint(payee: str) -> dict[str, Any]:
+    """Inspect a UPI ID's reputation profile (age, merchant KYC, 1930 reports, fan-in)."""
+    vpa = payee.strip().lower()
+    window = payee_fan_in_windows.get(vpa, deque())
+    live_fan_in = len({sender for _, sender in window})
+    return _get_payee_profile(vpa, live_fan_in=live_fan_in)
 
 
 @app.post("/score")
