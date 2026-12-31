@@ -1,0 +1,1172 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#0f172a" />
+  <title>UPI Pay — Secure Checkout</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'ui-sans-serif', 'system-ui', '-apple-system', 'BlinkMacSystemFont', 'Segoe UI', 'sans-serif'],
+          },
+        },
+      },
+    };
+  </script>
+  <style>
+    :root { color-scheme: light; }
+    * { -webkit-tap-highlight-color: transparent; }
+
+    html { background: #edf1f7; }
+
+    body {
+      min-height: 100vh;
+      min-height: 100dvh;
+      background-color: #edf1f7;
+      background-image:
+        radial-gradient(42rem 32rem at 12% 10%, rgba(191, 219, 254, 0.9), transparent 60%),
+        radial-gradient(38rem 30rem at 90% 92%, rgba(209, 250, 229, 0.85), transparent 62%),
+        radial-gradient(rgba(100, 116, 139, 0.16) 0.75px, transparent 0.75px);
+      background-size: auto, auto, 22px 22px;
+      background-attachment: fixed;
+    }
+
+    /* Phone shell — 6.27–6.3-inch class display, 20:9 panel (e.g. 1080 × 2400, ~420 ppi).
+       Design size: 372 × 826.7px screen → 390 × 844.7px handset. The whole handset is
+       uniformly scaled by --phone-scale (set in JS) so the 9:20 ratio is never distorted. */
+    .phone-stage {
+      position: relative;
+      flex: none;
+      width: calc(390px * var(--phone-scale, 1));
+      height: calc(844.67px * var(--phone-scale, 1));
+    }
+    .phone-frame {
+      --frame-pad: 9px;
+      position: absolute;
+      left: 0;
+      top: 0;
+      width: 390px;
+      padding: var(--frame-pad);
+      transform: scale(var(--phone-scale, 1));
+      transform-origin: top left;
+      border-radius: 53px;
+      background: linear-gradient(152deg, #2c3a50 0%, #0d1524 38%, #020617 100%);
+      box-shadow:
+        inset 0 0 0 1px rgba(255, 255, 255, 0.1),
+        inset 0 1px 1px rgba(255, 255, 255, 0.18),
+        0 0 0 1px rgba(2, 6, 23, 0.9),
+        0 44px 80px -28px rgba(15, 23, 42, 0.58),
+        0 22px 38px -22px rgba(15, 23, 42, 0.42);
+    }
+    .side-btn {
+      position: absolute;
+      width: 3px;
+      background: linear-gradient(180deg, #334155 0%, #1e293b 45%, #0f172a 100%);
+      box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.08);
+      pointer-events: none;
+    }
+    .side-btn--mute { left: -3px; top: 116px; height: 26px; border-radius: 4px 0 0 4px; }
+    .side-btn--vol-up { left: -3px; top: 158px; height: 54px; border-radius: 4px 0 0 4px; }
+    .side-btn--vol-down { left: -3px; top: 222px; height: 54px; border-radius: 4px 0 0 4px; }
+    .side-btn--power { right: -3px; top: 186px; height: 84px; border-radius: 0 4px 4px 0; }
+    .phone-screen {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      width: 100%;
+      aspect-ratio: 9 / 20;
+      overflow: hidden;
+      border-radius: 44px;
+      background:
+        radial-gradient(125% 58% at 100% 0%, rgba(219, 234, 254, 0.94) 0%, rgba(248, 250, 252, 0) 56%),
+        radial-gradient(95% 50% at 0% 100%, rgba(220, 252, 231, 0.55) 0%, rgba(248, 250, 252, 0) 58%),
+        #f8fafc;
+      box-shadow: inset 0 0 0 1px rgba(15, 23, 42, 0.08);
+    }
+    .phone-glass {
+      position: absolute;
+      inset: 0;
+      z-index: 40;
+      border-radius: inherit;
+      pointer-events: none;
+      background:
+        linear-gradient(118deg, rgba(255, 255, 255, 0.26) 0%, rgba(255, 255, 255, 0.04) 17%, rgba(255, 255, 255, 0) 31%),
+        linear-gradient(300deg, rgba(255, 255, 255, 0.1) 0%, rgba(255, 255, 255, 0) 22%);
+      box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.22), inset 0 0 18px rgba(15, 23, 42, 0.06);
+    }
+    .island {
+      position: absolute;
+      left: 50%;
+      top: 9px;
+      width: 92px;
+      height: 26px;
+      transform: translateX(-50%);
+      border-radius: 999px;
+      background: #020617;
+      box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.05), 0 1px 2px rgba(2, 6, 23, 0.22);
+    }
+    .island-lens {
+      position: absolute;
+      right: 11px;
+      top: 50%;
+      width: 9px;
+      height: 9px;
+      transform: translateY(-50%);
+      border-radius: 50%;
+      background: radial-gradient(circle at 36% 34%, #1d4ed8 0%, #0f2748 38%, #050b16 72%);
+      box-shadow: inset 0 0 0 1px rgba(96, 165, 250, 0.18);
+    }
+    .app-page {
+      display: flex;
+      flex: 1 0 auto;
+      flex-direction: column;
+    }
+
+    .no-scrollbar { scrollbar-width: none; -ms-overflow-style: none; }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+
+    /* Inputs */
+    .amount-input::-webkit-outer-spin-button,
+    .amount-input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+    .amount-input { -moz-appearance: textfield; appearance: textfield; }
+
+    .field-error {
+      border-color: #fda4af !important;
+      background-color: #fff1f2 !important;
+      box-shadow: 0 0 0 4px rgba(244, 63, 94, 0.1) !important;
+    }
+
+    /* Quick-fill buttons */
+    .quick-btn {
+      --dot: #64748b;
+      --dot-ring: rgba(100, 116, 139, 0.14);
+      display: flex;
+      width: 100%;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 12px;
+      border-radius: 14px;
+      border: 1px solid rgba(15, 23, 42, 0.08);
+      background: rgba(255, 255, 255, 0.78);
+      color: #334155;
+      font-size: 12px;
+      font-weight: 700;
+      line-height: 1.25;
+      text-align: left;
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
+      cursor: pointer;
+      transition: border-color 0.18s ease, background-color 0.18s ease, box-shadow 0.18s ease, transform 0.18s ease, color 0.18s ease;
+    }
+    .quick-btn:hover { transform: translateY(-1px); background: #fff; box-shadow: 0 6px 14px -10px rgba(15, 23, 42, 0.3); }
+    .quick-btn:active { transform: translateY(0) scale(0.995); }
+    .quick-btn:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.18); }
+    .quick-dot {
+      flex: none;
+      width: 7px;
+      height: 7px;
+      border-radius: 999px;
+      background: var(--dot);
+      box-shadow: 0 0 0 3px var(--dot-ring);
+    }
+    .quick-arrow { flex: none; opacity: 0.35; transition: transform 0.18s ease, opacity 0.18s ease; }
+    .quick-btn:hover .quick-arrow { transform: translateX(2px); opacity: 0.6; }
+    .quick-btn[data-profile="safe"] { --dot: #10b981; --dot-ring: rgba(16, 185, 129, 0.15); }
+    .quick-btn[data-profile="borderline"] { --dot: #f59e0b; --dot-ring: rgba(245, 158, 11, 0.17); }
+    .quick-btn[data-profile="fraud"] { --dot: #ef4444; --dot-ring: rgba(239, 68, 68, 0.15); }
+    .quick-btn[data-profile="safe"]:hover,
+    .quick-btn[data-profile="safe"].is-active {
+      border-color: rgba(16, 185, 129, 0.38);
+      background: #f0fdf8;
+      color: #065f46;
+      box-shadow: 0 6px 16px -12px rgba(5, 150, 105, 0.55);
+    }
+    .quick-btn[data-profile="borderline"]:hover,
+    .quick-btn[data-profile="borderline"].is-active {
+      border-color: rgba(245, 158, 11, 0.42);
+      background: #fffbeb;
+      color: #92400e;
+      box-shadow: 0 6px 16px -12px rgba(217, 119, 6, 0.55);
+    }
+    .quick-btn[data-profile="fraud"]:hover,
+    .quick-btn[data-profile="fraud"].is-active {
+      border-color: rgba(239, 68, 68, 0.38);
+      background: #fef2f2;
+      color: #991b1b;
+      box-shadow: 0 6px 16px -12px rgba(220, 38, 38, 0.5);
+    }
+    .quick-btn.is-active .quick-arrow { opacity: 0.75; transform: translateX(1px); }
+
+    /* Signal chips */
+    .signal-chip {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-height: 36px;
+      padding: 8px 9px;
+      border-radius: 12px;
+      border: 1px solid #e7ebf1;
+      background: #f8fafc;
+      color: #475569;
+      font-size: 11px;
+      font-weight: 600;
+      line-height: 1.15;
+      cursor: pointer;
+      user-select: none;
+      transition: border-color 0.16s ease, background-color 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
+    }
+    .signal-chip:hover { border-color: #cbd5e1; background: #fff; }
+    .signal-chip:has(input:focus-visible) { outline: none; box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.16); }
+    .signal-chip:has(input:checked) {
+      border-color: #bfdbfe;
+      background: #eff6ff;
+      color: #1d4ed8;
+    }
+    .checkbox {
+      display: inline-flex;
+      flex: none;
+      align-items: center;
+      justify-content: center;
+      width: 17px;
+      height: 17px;
+      border-radius: 6px;
+      border: 1.5px solid #cbd5e1;
+      background: #fff;
+      transition: border-color 0.16s ease, background-color 0.16s ease;
+    }
+    .checkbox svg { width: 11px; height: 11px; opacity: 0; transform: scale(0.5); transition: opacity 0.14s ease, transform 0.18s cubic-bezier(0.2, 1.4, 0.4, 1); }
+    .signal-chip input:checked ~ .checkbox { border-color: #2563eb; background: #2563eb; }
+    .signal-chip input:checked ~ .checkbox svg { opacity: 1; transform: scale(1); }
+
+    /* Result popup (lives inside the phone screen) */
+    .result-overlay {
+      --accent: #10b981;
+      --accent-strong: #059669;
+      --action-bg: #059669;
+      --action-hover: #047857;
+      --focus-ring: rgba(16, 185, 129, 0.24);
+      --icon-bg: #ecfdf5;
+      --icon-fg: #059669;
+      --icon-ring: rgba(5, 150, 105, 0.14);
+      --badge-bg: #ecfdf5;
+      --badge-fg: #047857;
+      --badge-ring: rgba(5, 150, 105, 0.2);
+      --pill-bg: #ecfdf5;
+      --pill-fg: #065f46;
+      --pill-ring: rgba(5, 150, 105, 0.16);
+      position: absolute;
+      inset: 0;
+      z-index: 50;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      background: rgba(2, 6, 23, 0.48);
+      -webkit-backdrop-filter: blur(4px);
+      backdrop-filter: blur(4px);
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+      transition: opacity 0.2s ease, visibility 0s linear 0.2s;
+    }
+    .result-overlay.is-open {
+      opacity: 1;
+      visibility: visible;
+      pointer-events: auto;
+      transition: opacity 0.2s ease, visibility 0s linear 0s;
+    }
+    .result-overlay[data-decision="STEP_UP"] {
+      --accent: #f59e0b;
+      --accent-strong: #d97706;
+      --action-bg: #d97706;
+      --action-hover: #b45309;
+      --focus-ring: rgba(245, 158, 11, 0.25);
+      --icon-bg: #fffbeb;
+      --icon-fg: #d97706;
+      --icon-ring: rgba(217, 119, 6, 0.15);
+      --badge-bg: #fffbeb;
+      --badge-fg: #b45309;
+      --badge-ring: rgba(217, 119, 6, 0.22);
+      --pill-bg: #fffbeb;
+      --pill-fg: #92400e;
+      --pill-ring: rgba(217, 119, 6, 0.18);
+    }
+    .result-overlay[data-decision="BLOCK"] {
+      --accent: #ef4444;
+      --accent-strong: #dc2626;
+      --action-bg: #dc2626;
+      --action-hover: #b91c1c;
+      --focus-ring: rgba(239, 68, 68, 0.24);
+      --icon-bg: #fef2f2;
+      --icon-fg: #dc2626;
+      --icon-ring: rgba(220, 38, 38, 0.14);
+      --badge-bg: #fef2f2;
+      --badge-fg: #b91c1c;
+      --badge-ring: rgba(220, 38, 38, 0.2);
+      --pill-bg: #fef2f2;
+      --pill-fg: #b91c1c;
+      --pill-ring: rgba(220, 38, 38, 0.16);
+    }
+    .result-overlay[data-decision="ERROR"] {
+      --accent: #64748b;
+      --accent-strong: #475569;
+      --action-bg: #0f172a;
+      --action-hover: #1e293b;
+      --focus-ring: rgba(15, 23, 42, 0.18);
+      --icon-bg: #f1f5f9;
+      --icon-fg: #475569;
+      --icon-ring: rgba(71, 85, 105, 0.12);
+      --badge-bg: #f1f5f9;
+      --badge-fg: #475569;
+      --badge-ring: rgba(71, 85, 105, 0.16);
+      --pill-bg: #f8fafc;
+      --pill-fg: #475569;
+      --pill-ring: rgba(71, 85, 105, 0.12);
+    }
+    .result-card {
+      position: relative;
+      width: 100%;
+      max-height: 100%;
+      overflow-y: auto;
+      padding: 25px 20px 18px;
+      border-radius: 30px;
+      background: #fff;
+      box-shadow: 0 34px 70px -22px rgba(2, 6, 23, 0.62), 0 0 0 1px rgba(15, 23, 42, 0.04);
+      opacity: 0;
+      transform: translateY(16px) scale(0.96);
+      transition: opacity 0.18s ease, transform 0.32s cubic-bezier(0.2, 0.85, 0.25, 1);
+      outline: none;
+      scrollbar-width: none;
+    }
+    .result-card::-webkit-scrollbar { display: none; }
+    .result-overlay.is-open .result-card { opacity: 1; transform: translateY(0) scale(1); }
+    .result-accent { position: absolute; top: 0; left: 0; right: 0; height: 4px; background: var(--accent); }
+    .result-icon {
+      display: flex;
+      width: 54px;
+      height: 54px;
+      flex: none;
+      align-items: center;
+      justify-content: center;
+      border-radius: 18px;
+      background: var(--icon-bg);
+      color: var(--icon-fg);
+      box-shadow: inset 0 0 0 1px var(--icon-ring);
+    }
+    .result-icon svg { width: 26px; height: 26px; }
+    @keyframes result-icon-pop {
+      from { transform: scale(0.55); opacity: 0.25; }
+      to { transform: scale(1); opacity: 1; }
+    }
+    .result-overlay.is-open .result-icon { animation: result-icon-pop 0.42s cubic-bezier(0.2, 1.35, 0.35, 1) 0.06s both; }
+    .result-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 5px 9px;
+      border-radius: 999px;
+      background: var(--badge-bg);
+      color: var(--badge-fg);
+      box-shadow: inset 0 0 0 1px var(--badge-ring);
+      font-size: 9.5px;
+      font-weight: 800;
+      letter-spacing: 0.12em;
+      line-height: 1;
+      white-space: nowrap;
+    }
+    .result-badge::before { content: ""; width: 5px; height: 5px; border-radius: 999px; background: currentColor; }
+    .result-score { color: var(--accent-strong); }
+    .reason-pill {
+      display: inline-flex;
+      align-items: center;
+      max-width: 100%;
+      padding: 6px 10px;
+      border-radius: 10px;
+      background: var(--pill-bg);
+      color: var(--pill-fg);
+      box-shadow: inset 0 0 0 1px var(--pill-ring);
+      font-size: 10.5px;
+      font-weight: 700;
+      line-height: 1.25;
+      text-align: left;
+    }
+    .result-action {
+      background: var(--action-bg);
+      box-shadow: 0 14px 26px -14px var(--accent-strong);
+    }
+    .result-action:hover { background: var(--action-hover); }
+    .result-action:focus-visible { box-shadow: 0 0 0 4px var(--focus-ring); }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: 0.001ms !important;
+        animation-iteration-count: 1 !important;
+        scroll-behavior: auto !important;
+      }
+      .result-card, .result-overlay, .quick-btn, .signal-chip { transition-duration: 0.001ms !important; }
+    }
+  </style>
+</head>
+<body class="flex min-h-screen items-center justify-center p-2 font-sans text-slate-900 antialiased selection:bg-blue-600 selection:text-white sm:p-2.5">
+  <div class="phone-stage">
+  <main class="phone-frame" aria-label="UPI payment demo">
+    <!-- Physical side buttons -->
+    <span class="side-btn side-btn--mute" aria-hidden="true"></span>
+    <span class="side-btn side-btn--vol-up" aria-hidden="true"></span>
+    <span class="side-btn side-btn--vol-down" aria-hidden="true"></span>
+    <span class="side-btn side-btn--power" aria-hidden="true"></span>
+
+    <div class="phone-screen">
+      <!-- Status bar -->
+      <header class="relative z-20 flex h-[46px] shrink-0 items-end justify-between px-6 pb-2 text-slate-900">
+        <span id="status-time" class="w-14 text-[11.5px] font-bold tracking-tight tabular-nums">9:41</span>
+        <div class="island" aria-hidden="true"><span class="island-lens"></span></div>
+        <div class="flex w-[76px] items-center justify-end gap-1" aria-hidden="true">
+          <span class="text-[8.5px] font-extrabold leading-none tracking-[-0.02em] text-slate-900">5G</span>
+          <span class="flex items-end gap-[2px]">
+            <span class="h-[4px] w-[3px] rounded-[1px] bg-slate-900"></span>
+            <span class="h-[6px] w-[3px] rounded-[1px] bg-slate-900"></span>
+            <span class="h-[8px] w-[3px] rounded-[1px] bg-slate-900"></span>
+            <span class="h-[10px] w-[3px] rounded-[1px] bg-slate-900"></span>
+          </span>
+          <svg viewBox="0 0 24 24" class="h-3.5 w-3.5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round">
+            <path d="M5 12.55a11 11 0 0 1 14.08 0"></path>
+            <path d="M8.53 16.11a6 6 0 0 1 6.95 0"></path>
+            <path d="M12 20h.01"></path>
+          </svg>
+          <span class="flex items-center">
+            <span class="flex h-[11px] w-[21px] items-center rounded-[3px] border border-slate-900/80 p-[1.5px]">
+              <span class="h-full w-[76%] rounded-[1.5px] bg-slate-900"></span>
+            </span>
+            <span class="ml-[1.5px] h-[4px] w-[2px] rounded-r-full bg-slate-900/70"></span>
+          </span>
+        </div>
+      </header>
+
+      <!-- Scrollable app content -->
+      <div id="app-scroll" class="no-scrollbar relative z-10 flex flex-1 flex-col overflow-y-auto px-4 pb-7 pt-3.5 sm:px-5">
+        <div class="pointer-events-none absolute -right-12 -top-16 h-44 w-44 rounded-full bg-blue-200/50 blur-3xl" aria-hidden="true"></div>
+        <div class="pointer-events-none absolute -left-16 top-64 h-36 w-36 rounded-full bg-emerald-100/70 blur-3xl" aria-hidden="true"></div>
+
+        <div class="app-page relative z-10">
+          <!-- Brand header -->
+          <div class="flex items-center justify-between">
+            <div class="flex items-center gap-3">
+              <div class="flex h-10 w-10 items-center justify-center rounded-[15px] bg-gradient-to-br from-blue-600 to-indigo-600 text-white shadow-[0_10px_18px_-7px_rgba(37,99,235,0.8)]">
+                <span class="text-[19px] font-extrabold leading-none">₹</span>
+              </div>
+              <div>
+                <p class="text-[16px] font-extrabold leading-none tracking-[-0.025em] text-slate-900">UPI Pay</p>
+                <p class="mt-1.5 text-[10.5px] font-medium leading-none text-slate-500">Fraud-aware payments</p>
+              </div>
+            </div>
+            <span class="inline-flex items-center gap-1.5 rounded-full bg-white/85 px-3 py-1.5 text-[10.5px] font-bold text-emerald-700 shadow-sm ring-1 ring-inset ring-emerald-600/10 backdrop-blur">
+              <svg viewBox="0 0 24 24" class="h-3 w-3" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 3 5 6.2v4.9c0 4.3 2.8 7.5 7 8.9 4.2-1.4 7-4.6 7-8.9V6.2L12 3Z"></path>
+                <path d="m9 12 2 2 4-4"></path>
+              </svg>
+              Protected
+            </span>
+          </div>
+
+          <!-- Quick-fill demos -->
+          <section class="mt-5" aria-label="Quick-fill demo scenarios">
+            <div class="mb-2.5 flex items-center justify-between px-0.5">
+              <p class="text-[10px] font-extrabold uppercase tracking-[0.16em] text-slate-400">Try a demo</p>
+              <p class="text-[10.5px] font-medium text-slate-400">Tap to autofill</p>
+            </div>
+            <div class="space-y-2">
+              <button type="button" class="quick-btn" data-profile="safe" aria-pressed="false">
+                <span class="quick-dot" aria-hidden="true"></span>
+                <span class="min-w-0 flex-1 text-left">Pay Safe <span class="font-medium opacity-65">(chaiwala@okaxis)</span></span>
+                <svg viewBox="0 0 24 24" class="quick-arrow h-3.5 w-3.5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5 7 7-7 7"></path></svg>
+              </button>
+              <button type="button" class="quick-btn" data-profile="borderline" aria-pressed="false">
+                <span class="quick-dot" aria-hidden="true"></span>
+                <span class="min-w-0 flex-1 text-left">Pay Borderline <span class="font-medium opacity-65">(newshop@ybl)</span></span>
+                <svg viewBox="0 0 24 24" class="quick-arrow h-3.5 w-3.5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5 7 7-7 7"></path></svg>
+              </button>
+              <button type="button" class="quick-btn" data-profile="fraud" aria-pressed="false">
+                <span class="quick-dot" aria-hidden="true"></span>
+                <span class="min-w-0 flex-1 text-left">Pay Fraud <span class="font-medium opacity-65">(scammer-refund@fakeupi)</span></span>
+                <svg viewBox="0 0 24 24" class="quick-arrow h-3.5 w-3.5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5 7 7-7 7"></path></svg>
+              </button>
+            </div>
+          </section>
+
+          <form id="pay-form" class="mt-4" novalidate>
+            <!-- Payment details -->
+            <section class="rounded-[26px] bg-white p-4 ring-1 ring-slate-900/[0.05] shadow-[0_16px_38px_-24px_rgba(15,23,42,0.38)]">
+              <label for="payee" class="text-[11px] font-bold uppercase tracking-[0.08em] text-slate-500">Recipient UPI ID</label>
+              <div class="relative mt-2">
+                <span class="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <circle cx="12" cy="12" r="4"></circle>
+                    <path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-3.92 7.94"></path>
+                  </svg>
+                </span>
+                <input
+                  id="payee"
+                  name="payee"
+                  type="text"
+                  inputmode="email"
+                  autocomplete="off"
+                  autocapitalize="none"
+                  spellcheck="false"
+                  placeholder="chaiwala@okaxis"
+                  aria-describedby="payee-error"
+                  class="h-[48px] w-full rounded-[16px] border border-slate-200 bg-slate-50/80 pl-10 pr-3 text-[13.5px] font-semibold text-slate-900 outline-none transition placeholder:font-medium placeholder:text-slate-400 focus:border-blue-500 focus:bg-white focus:ring-4 focus:ring-blue-500/10"
+                />
+              </div>
+              <p id="payee-error" class="mt-1.5 hidden text-[11px] font-semibold text-red-600" role="alert"></p>
+
+              <div class="mt-4">
+                <div class="flex items-baseline justify-between">
+                  <label for="amount" class="text-[11px] font-bold uppercase tracking-[0.08em] text-slate-500">Amount</label>
+                  <span class="text-[10px] font-bold uppercase tracking-[0.12em] text-slate-400">INR</span>
+                </div>
+                <div class="relative mt-2">
+                  <span class="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-[20px] font-bold leading-none text-slate-400" aria-hidden="true">₹</span>
+                  <input
+                    id="amount"
+                    name="amount"
+                    type="number"
+                    inputmode="decimal"
+                    min="1"
+                    step="0.01"
+                    autocomplete="off"
+                    placeholder="0.00"
+                    aria-describedby="amount-error"
+                    class="amount-input h-[56px] w-full rounded-[16px] border border-slate-200 bg-slate-50/80 pl-10 pr-3 text-[26px] font-extrabold tracking-[-0.025em] text-slate-900 outline-none transition placeholder:text-slate-300 focus:border-blue-500 focus:bg-white focus:ring-4 focus:ring-blue-500/10"
+                  />
+                </div>
+                <p id="amount-error" class="mt-1.5 hidden text-[11px] font-semibold text-red-600" role="alert"></p>
+              </div>
+            </section>
+
+            <!-- Risk signal simulation -->
+            <fieldset class="mt-4 rounded-[26px] bg-white p-4 ring-1 ring-slate-900/[0.05] shadow-[0_16px_38px_-24px_rgba(15,23,42,0.38)]">
+              <legend class="sr-only">Simulate real-world risk signals</legend>
+              <div class="flex items-center justify-between">
+                <p class="text-[11px] font-bold uppercase tracking-[0.08em] text-slate-500" aria-hidden="true">Simulate signals</p>
+                <span class="rounded-full bg-slate-100 px-2.5 py-1 text-[9.5px] font-bold uppercase tracking-[0.1em] text-slate-400">Optional</span>
+              </div>
+              <div class="mt-3 grid grid-cols-2 gap-2">
+                <label class="signal-chip">
+                  <input id="sig-call" type="checkbox" class="sr-only" />
+                  <span class="checkbox" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"></path></svg></span>
+                  <span>Active Phone Call</span>
+                </label>
+                <label class="signal-chip">
+                  <input id="sig-pasted" type="checkbox" class="sr-only" />
+                  <span class="checkbox" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"></path></svg></span>
+                  <span>Pasted UPI ID</span>
+                </label>
+                <label class="signal-chip">
+                  <input id="sig-new-device" type="checkbox" class="sr-only" />
+                  <span class="checkbox" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"></path></svg></span>
+                  <span>New Device</span>
+                </label>
+                <label class="signal-chip">
+                  <input id="sig-vpn" type="checkbox" class="sr-only" />
+                  <span class="checkbox" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"></path></svg></span>
+                  <span>VPN On</span>
+                </label>
+                <label class="signal-chip">
+                  <input id="sig-velocity" type="checkbox" class="sr-only" />
+                  <span class="checkbox" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"></path></svg></span>
+                  <span>High 10m Velocity</span>
+                </label>
+              </div>
+            </fieldset>
+
+            <button
+              id="pay-btn"
+              type="submit"
+              class="mt-4 flex h-[56px] w-full items-center justify-center rounded-[18px] bg-blue-600 text-white shadow-[0_18px_30px_-13px_rgba(37,99,235,0.82)] transition duration-200 hover:bg-blue-700 active:scale-[0.985] focus:outline-none focus-visible:ring-4 focus-visible:ring-blue-500/25 disabled:cursor-wait disabled:bg-blue-500"
+            >
+              <span id="pay-idle" class="inline-flex items-center gap-2 text-[14.5px] font-bold tracking-[-0.01em]">
+                <svg viewBox="0 0 24 24" class="h-[18px] w-[18px]" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect x="4" y="11" width="16" height="10" rx="2.5"></rect>
+                  <path d="M8 11V8a4 4 0 0 1 8 0v3"></path>
+                </svg>
+                Pay Now
+                <svg viewBox="0 0 24 24" class="h-4 w-4 opacity-80" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M5 12h14"></path>
+                  <path d="m13 6 6 6-6 6"></path>
+                </svg>
+              </span>
+              <span id="pay-loading" class="hidden items-center gap-2 text-[14.5px] font-bold tracking-[-0.01em]">
+                <svg class="h-[18px] w-[18px] animate-spin" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                  <circle cx="12" cy="12" r="9" stroke="currentColor" stroke-opacity="0.25" stroke-width="2.5"></circle>
+                  <path d="M21 12a9 9 0 0 0-9-9" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"></path>
+                </svg>
+                Checking payment…
+              </span>
+            </button>
+          </form>
+
+          <p class="app-footer mt-auto flex items-center justify-center gap-1.5 pt-4 text-center text-[10px] font-medium text-slate-400">
+            <svg viewBox="0 0 24 24" class="h-3.5 w-3.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="4" y="11" width="16" height="10" rx="2.5"></rect>
+              <path d="M8 11V8a4 4 0 0 1 8 0v3"></path>
+            </svg>
+            Bank-grade encryption · Real-time risk scoring
+          </p>
+        </div>
+      </div>
+
+      <!-- Home indicator -->
+      <div id="home-indicator" class="pointer-events-none absolute bottom-[8px] left-1/2 z-20 h-[4px] w-[118px] -translate-x-1/2 rounded-full bg-slate-900/80" aria-hidden="true"></div>
+
+      <!-- Subtle glass reflection over the display -->
+      <div class="phone-glass" aria-hidden="true"></div>
+
+      <!-- Result popup, rendered inside the phone frame -->
+      <div id="result-overlay" class="result-overlay" data-decision="ALLOW" role="dialog" aria-modal="true" aria-labelledby="result-title" aria-describedby="result-subtitle" aria-hidden="true">
+        <div id="result-card" class="result-card" tabindex="-1">
+          <div class="result-accent" aria-hidden="true"></div>
+          <div class="flex items-start justify-between gap-3">
+            <div id="result-icon" class="result-icon" aria-hidden="true"></div>
+            <span id="result-badge" class="result-badge">ALLOW</span>
+          </div>
+
+          <h2 id="result-title" class="mt-4 text-[23px] font-extrabold leading-[1.15] tracking-[-0.03em] text-slate-900">Payment Successful</h2>
+          <p id="result-subtitle" class="mt-1.5 break-words text-[12px] font-medium leading-[1.55] text-slate-500"></p>
+
+          <div class="mt-4 grid grid-cols-2 gap-2">
+            <div class="rounded-[18px] bg-slate-50 px-3 py-2.5 ring-1 ring-inset ring-slate-900/[0.04]">
+              <p class="text-[9px] font-extrabold uppercase tracking-[0.13em] text-slate-400">Risk score</p>
+              <p class="mt-1 flex items-baseline gap-1 leading-none">
+                <span id="result-score" class="result-score text-[21px] font-extrabold tracking-[-0.03em] tabular-nums">0</span>
+                <span class="text-[10px] font-bold text-slate-400">/ 100</span>
+              </p>
+            </div>
+            <div class="rounded-[18px] bg-slate-50 px-3 py-2.5 ring-1 ring-inset ring-slate-900/[0.04]">
+              <p class="text-[9px] font-extrabold uppercase tracking-[0.13em] text-slate-400">Latency</p>
+              <p class="mt-1 flex items-baseline gap-1 leading-none">
+                <span id="result-latency" class="text-[21px] font-extrabold tracking-[-0.03em] tabular-nums text-slate-900">0</span>
+                <span class="text-[10px] font-bold text-slate-400">ms</span>
+              </p>
+            </div>
+          </div>
+
+          <div id="result-reasons-wrap" class="mt-4 hidden">
+            <p id="result-reasons-label" class="text-[9px] font-extrabold uppercase tracking-[0.13em] text-slate-400">Why this happened</p>
+            <div id="result-reasons" class="mt-2 flex flex-wrap gap-1.5"></div>
+          </div>
+
+          <button id="result-action" type="button" class="result-action mt-5 h-[48px] w-full rounded-[16px] text-[13px] font-bold tracking-[-0.01em] text-white transition duration-200 hover:-translate-y-px active:translate-y-0 active:scale-[0.99] focus:outline-none">Done</button>
+          <p id="result-footnote" class="mt-3 text-center text-[9.5px] font-semibold text-slate-400"></p>
+        </div>
+      </div>
+    </div>
+  </main>
+  </div>
+
+  <script>
+    (() => {
+      "use strict";
+
+      const SCORE_URL = "http://localhost:8000/score";
+      const PHONE_FRAME_WIDTH = 390;
+      const PHONE_FRAME_HEIGHT = 844.67;
+
+      /* Scale the whole handset uniformly so the 9:20 display keeps its exact ratio
+         and the complete phone always fits inside the viewport without page scroll. */
+      function fitPhoneToViewport() {
+        const viewportWidth = document.documentElement.clientWidth || window.innerWidth;
+        const viewportHeight = window.innerHeight || document.documentElement.clientHeight;
+        const scale = Math.min(
+          1,
+          (viewportWidth - 20) / PHONE_FRAME_WIDTH,
+          (viewportHeight - 28) / PHONE_FRAME_HEIGHT
+        );
+        document.documentElement.style.setProperty("--phone-scale", Math.max(0.2, scale).toFixed(4));
+      }
+      fitPhoneToViewport();
+      window.addEventListener("resize", fitPhoneToViewport);
+      window.addEventListener("orientationchange", fitPhoneToViewport);
+
+      const NORMAL_AMOUNT_MEAN = 1820.996861111111;
+      const NORMAL_AMOUNT_STD = 1532.1446679960002;
+      const VPA_PATTERN = /^[a-z0-9][a-z0-9._-]{1,}@[a-z][a-z0-9.-]{1,}$/i;
+
+      const TRUSTED_PAYEES = new Set([
+        "chaiwala@okaxis",
+        "swiggy@okaxis",
+        "zomato@okhdfcbank",
+        "bigbasket@ybl",
+        "jio@paytm",
+        "irctc@upi",
+        "cafe@okicici",
+        "metro@okaxis",
+        "kirana@ybl",
+      ]);
+
+      const QUICK_PROFILES = {
+        safe: {
+          payee: "chaiwala@okaxis",
+          amount: "180",
+          signals: { call: false, pasted: false, newDevice: false, vpn: false, velocity: false },
+        },
+        borderline: {
+          payee: "newshop@ybl",
+          amount: "2499",
+          signals: { call: false, pasted: false, newDevice: true, vpn: false, velocity: false },
+        },
+        fraud: {
+          payee: "scammer-refund@fakeupi",
+          amount: "8499",
+          signals: { call: true, pasted: true, newDevice: true, vpn: true, velocity: true },
+        },
+      };
+
+      const ICONS = {
+        allow:
+          '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>',
+        stepUp:
+          '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 5 6.2v4.9c0 4.3 2.8 7.5 7 8.9 4.2-1.4 7-4.6 7-8.9V6.2L12 3Z"/><path d="M12 8v4.2"/><path d="M12 15.4h.01"/></svg>',
+        block:
+          '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m15 9-6 6"/><path d="m9 9 6 6"/></svg>',
+        error:
+          '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v5"/><path d="M12 16.5h.01"/></svg>',
+      };
+
+      const THEMES = {
+        ALLOW: {
+          title: "Payment Successful",
+          actionLabel: "Done",
+          footnote: "Approved by the real-time risk engine",
+          icon: ICONS.allow,
+        },
+        STEP_UP: {
+          title: "Extra Verification Required",
+          actionLabel: "Review Payment",
+          footnote: "Payment not yet processed",
+          icon: ICONS.stepUp,
+        },
+        BLOCK: {
+          title: "Transaction Blocked!",
+          actionLabel: "Back to Payment",
+          footnote: "No money was deducted from your account",
+          icon: ICONS.block,
+        },
+        ERROR: {
+          title: "Payment Couldn't Be Scored",
+          actionLabel: "Try Again",
+          footnote: "Scoring API · localhost:8000",
+          icon: ICONS.error,
+        },
+      };
+
+      const $ = (id) => document.getElementById(id);
+      const els = {
+        clock: $("status-time"),
+        form: $("pay-form"),
+        payee: $("payee"),
+        amount: $("amount"),
+        payeeError: $("payee-error"),
+        amountError: $("amount-error"),
+        call: $("sig-call"),
+        pasted: $("sig-pasted"),
+        newDevice: $("sig-new-device"),
+        vpn: $("sig-vpn"),
+        velocity: $("sig-velocity"),
+        payBtn: $("pay-btn"),
+        payIdle: $("pay-idle"),
+        payLoading: $("pay-loading"),
+        overlay: $("result-overlay"),
+        card: $("result-card"),
+        icon: $("result-icon"),
+        badge: $("result-badge"),
+        title: $("result-title"),
+        subtitle: $("result-subtitle"),
+        score: $("result-score"),
+        latency: $("result-latency"),
+        reasonsWrap: $("result-reasons-wrap"),
+        reasonsLabel: $("result-reasons-label"),
+        reasons: $("result-reasons"),
+        action: $("result-action"),
+        footnote: $("result-footnote"),
+      };
+      const quickButtons = Array.from(document.querySelectorAll(".quick-btn"));
+      const signalInputs = {
+        call: els.call,
+        pasted: els.pasted,
+        newDevice: els.newDevice,
+        vpn: els.vpn,
+        velocity: els.velocity,
+      };
+
+      const sessionTag = Date.now().toString(36).slice(-4).toUpperCase() + Math.random().toString(36).slice(2, 4).toUpperCase();
+      let activeProfile = null;
+      let isSubmitting = false;
+      let overlayMode = "result";
+      let lastFocusedElement = null;
+      let requestSequence = 0;
+
+      function updateClock() {
+        const now = new Date();
+        const hours = now.getHours() % 12 || 12;
+        const minutes = String(now.getMinutes()).padStart(2, "0");
+        els.clock.textContent = hours + ":" + minutes;
+      }
+
+      function setLoading(loading) {
+        els.payBtn.disabled = loading;
+        els.payBtn.setAttribute("aria-busy", String(loading));
+        els.payIdle.classList.toggle("hidden", loading);
+        els.payLoading.classList.toggle("hidden", !loading);
+      }
+
+      function setFieldError(input, errorEl, message) {
+        if (message) {
+          errorEl.textContent = message;
+          errorEl.classList.remove("hidden");
+          input.classList.add("field-error");
+          input.setAttribute("aria-invalid", "true");
+        } else {
+          errorEl.textContent = "";
+          errorEl.classList.add("hidden");
+          input.classList.remove("field-error");
+          input.removeAttribute("aria-invalid");
+        }
+      }
+
+      function clearProfileSelection() {
+        activeProfile = null;
+        quickButtons.forEach((button) => {
+          button.classList.remove("is-active");
+          button.setAttribute("aria-pressed", "false");
+        });
+      }
+
+      function applyProfile(profileName) {
+        const profile = QUICK_PROFILES[profileName];
+        if (!profile) return;
+
+        activeProfile = profileName;
+        els.payee.value = profile.payee;
+        els.amount.value = profile.amount;
+        Object.entries(signalInputs).forEach(([key, input]) => {
+          input.checked = Boolean(profile.signals[key]);
+        });
+        setFieldError(els.payee, els.payeeError, "");
+        setFieldError(els.amount, els.amountError, "");
+        quickButtons.forEach((button) => {
+          const isActive = button.dataset.profile === profileName;
+          button.classList.toggle("is-active", isActive);
+          button.setAttribute("aria-pressed", String(isActive));
+        });
+      }
+
+      function validateForm() {
+        const payee = els.payee.value.trim().toLowerCase();
+        const rawAmount = String(els.amount.value).trim();
+        const amount = Number(rawAmount);
+        let firstInvalid = null;
+
+        if (!payee) {
+          setFieldError(els.payee, els.payeeError, "Recipient UPI ID is required.");
+          firstInvalid = firstInvalid || els.payee;
+        } else if (!VPA_PATTERN.test(payee)) {
+          setFieldError(els.payee, els.payeeError, "Enter a valid UPI ID, like name@bank.");
+          firstInvalid = firstInvalid || els.payee;
+        } else {
+          setFieldError(els.payee, els.payeeError, "");
+        }
+
+        if (!rawAmount) {
+          setFieldError(els.amount, els.amountError, "Enter an amount to pay.");
+          firstInvalid = firstInvalid || els.amount;
+        } else if (!Number.isFinite(amount) || amount <= 0) {
+          setFieldError(els.amount, els.amountError, "Enter an amount greater than ₹0.");
+          firstInvalid = firstInvalid || els.amount;
+        } else {
+          setFieldError(els.amount, els.amountError, "");
+        }
+
+        if (firstInvalid) {
+          firstInvalid.focus();
+          return { valid: false };
+        }
+
+        return {
+          valid: true,
+          payee,
+          amount: Math.round(amount * 100) / 100,
+        };
+      }
+
+      function readFlags() {
+        return {
+          call: els.call.checked,
+          pasted: els.pasted.checked,
+          newDevice: els.newDevice.checked,
+          vpn: els.vpn.checked,
+          velocity: els.velocity.checked,
+        };
+      }
+
+      function makeUserId(profile) {
+        requestSequence += 1;
+        const sequence = requestSequence.toString(36).toUpperCase();
+        return "DEMO-" + (profile || "manual").toUpperCase() + "-" + sessionTag + sequence;
+      }
+
+      function buildPayload(payee, amount) {
+        const flags = readFlags();
+        const isNewPayee = TRUSTED_PAYEES.has(payee) ? 0 : 1;
+        const txnCount = flags.velocity ? 7 : 1;
+        const appSwitches = [flags.call, flags.pasted, flags.newDevice, flags.vpn].filter(Boolean).length;
+
+        let wave = "legit";
+        if (flags.call && flags.pasted) wave = "wave3";
+        else if (flags.newDevice && flags.vpn) wave = "wave2";
+        else if (amount >= 4890 && amount <= 5000 && flags.velocity && isNewPayee) wave = "wave4";
+        else if (flags.velocity) wave = "wave1";
+        else if (isNewPayee) wave = "traveler";
+
+        return {
+          user_id: makeUserId(activeProfile),
+          payee,
+          amount,
+          hour: new Date().getHours(),
+          is_new_device: flags.newDevice ? 1 : 0,
+          is_vpn: flags.vpn ? 1 : 0,
+          is_active_call: flags.call ? 1 : 0,
+          is_vpa_pasted: flags.pasted ? 1 : 0,
+          app_switches: appSwitches,
+          pause_sec: flags.call ? 32.0 : 14.0,
+          txn_count_10m: txnCount,
+          amt_zscore: Math.round(((amount - NORMAL_AMOUNT_MEAN) / NORMAL_AMOUNT_STD) * 100) / 100,
+          is_new_payee: isNewPayee,
+          wave,
+        };
+      }
+
+      function formatAmount(value) {
+        const number = Number(value);
+        if (!Number.isFinite(number)) return "₹0";
+        const hasPaise = Math.round(number * 100) % 100 !== 0;
+        return "₹" + number.toLocaleString("en-IN", {
+          minimumFractionDigits: hasPaise ? 2 : 0,
+          maximumFractionDigits: 2,
+        });
+      }
+
+      function formatScore(value) {
+        const number = Number(value);
+        return Number.isFinite(number) ? String(Math.round(number)) : "—";
+      }
+
+      function formatLatency(value) {
+        const number = Number(value);
+        return Number.isFinite(number) ? number.toFixed(2) : "—";
+      }
+
+      function subtitleFor(decision, payload) {
+        const amount = formatAmount(payload.amount);
+        if (decision === "ALLOW") return amount + " paid to " + payload.payee;
+        if (decision === "STEP_UP") return amount + " to " + payload.payee + " is on hold until we verify it's really you.";
+        return amount + " to " + payload.payee + " was stopped before any money left your account.";
+      }
+
+      function deriveFallbackReasons(payload) {
+        const reasons = [];
+        if (payload.is_new_payee === 1) reasons.push("New payee");
+        if (payload.is_new_device === 1) reasons.push("New or unrecognised device");
+        if (payload.is_vpn === 1) reasons.push("VPN connection active");
+        if (payload.is_active_call === 1) reasons.push("Active phone call");
+        if (payload.is_vpa_pasted === 1) reasons.push("Pasted UPI ID");
+        if (payload.txn_count_10m >= 6) reasons.push("High 10m transaction velocity");
+        return reasons.length ? reasons : ["Elevated risk score"];
+      }
+
+      function openOverlay(mode) {
+        overlayMode = mode;
+        lastFocusedElement = els.payBtn;
+        els.overlay.classList.add("is-open");
+        els.overlay.setAttribute("aria-hidden", "false");
+        window.requestAnimationFrame(() => {
+          if (els.overlay.classList.contains("is-open")) {
+            els.card.focus({ preventScroll: true });
+          }
+        });
+      }
+
+      function closeOverlay() {
+        if (!els.overlay.classList.contains("is-open")) return;
+        els.overlay.classList.remove("is-open");
+        els.overlay.setAttribute("aria-hidden", "true");
+        const target = lastFocusedElement && document.contains(lastFocusedElement) ? lastFocusedElement : els.payBtn;
+        target.focus({ preventScroll: true });
+      }
+
+      function renderReasonPills(reasons) {
+        const pills = reasons.map((reason) => {
+          const pill = document.createElement("span");
+          pill.className = "reason-pill";
+          pill.textContent = reason;
+          return pill;
+        });
+        els.reasons.replaceChildren(...pills);
+      }
+
+      function showResult(decision, data, payload) {
+        const theme = THEMES[decision];
+        const apiReasons = Array.isArray(data.reasons)
+          ? data.reasons.map((reason) => String(reason)).filter((reason) => reason.trim().length > 0)
+          : [];
+
+        let shownReasons = apiReasons;
+        if (decision === "STEP_UP" && shownReasons.length === 0) {
+          shownReasons = deriveFallbackReasons(payload);
+        }
+        if (decision === "BLOCK" && shownReasons.length === 0) {
+          shownReasons = ["High fraud risk detected"];
+        }
+
+        const showReasons = decision !== "ALLOW" && shownReasons.length > 0;
+
+        els.overlay.dataset.decision = decision;
+        els.badge.textContent = decision;
+        els.icon.innerHTML = theme.icon;
+        els.title.textContent = theme.title;
+        els.subtitle.textContent = subtitleFor(decision, payload);
+        els.score.textContent = formatScore(data.risk_score);
+        els.latency.textContent = formatLatency(data.latency_ms);
+        els.reasonsLabel.textContent = decision === "BLOCK" ? "Why it was blocked" : "Why we're checking";
+        renderReasonPills(shownReasons);
+        els.reasonsWrap.classList.toggle("hidden", !showReasons);
+        els.action.textContent = theme.actionLabel;
+        els.footnote.textContent = theme.footnote;
+        openOverlay("result");
+      }
+
+      function showError(message) {
+        const theme = THEMES.ERROR;
+        els.overlay.dataset.decision = "ERROR";
+        els.badge.textContent = "ERROR";
+        els.icon.innerHTML = theme.icon;
+        els.title.textContent = theme.title;
+        els.subtitle.textContent = message;
+        els.score.textContent = "—";
+        els.latency.textContent = "—";
+        renderReasonPills([]);
+        els.reasonsWrap.classList.add("hidden");
+        els.action.textContent = theme.actionLabel;
+        els.footnote.textContent = theme.footnote;
+        openOverlay("error");
+      }
+
+      async function handleSubmit(event) {
+        if (event) event.preventDefault();
+        if (isSubmitting) return;
+
+        const validation = validateForm();
+        if (!validation.valid) return;
+
+        const payload = buildPayload(validation.payee, validation.amount);
+        isSubmitting = true;
+        setLoading(true);
+
+        try {
+          const response = await fetch(SCORE_URL, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Accept: "application/json",
+            },
+            body: JSON.stringify(payload),
+          });
+
+          let data = null;
+          try {
+            data = await response.json();
+          } catch (_) {
+            data = null;
+          }
+
+          if (!response.ok) {
+            const detail = data && typeof data.detail === "string"
+              ? data.detail
+              : "The scoring service returned HTTP " + response.status + ".";
+            throw new Error(detail);
+          }
+
+          if (!data || typeof data !== "object") {
+            throw new Error("The scoring service returned an empty response.");
+          }
+
+          const decision = String(data.decision || "").toUpperCase();
+          if (!THEMES[decision] || decision === "ERROR") {
+            throw new Error("The scoring service returned an unknown decision.");
+          }
+
+          showResult(decision, data, payload);
+        } catch (error) {
+          const message = error instanceof TypeError
+            ? "Cannot reach the scoring server at localhost:8000. Make sure the FastAPI service is running, then try again."
+            : (error && error.message ? error.message : "Something went wrong while scoring this payment.");
+          showError(message);
+        } finally {
+          isSubmitting = false;
+          setLoading(false);
+        }
+      }
+
+      quickButtons.forEach((button) => {
+        button.addEventListener("click", () => applyProfile(button.dataset.profile));
+      });
+
+      els.form.addEventListener("submit", handleSubmit);
+
+      els.payee.addEventListener("input", () => {
+        setFieldError(els.payee, els.payeeError, "");
+        clearProfileSelection();
+      });
+
+      els.amount.addEventListener("input", () => {
+        setFieldError(els.amount, els.amountError, "");
+        clearProfileSelection();
+      });
+
+      Object.values(signalInputs).forEach((input) => {
+        input.addEventListener("change", clearProfileSelection);
+      });
+
+      els.action.addEventListener("click", () => {
+        const mode = overlayMode;
+        closeOverlay();
+        if (mode === "error") handleSubmit();
+      });
+
+      els.overlay.addEventListener("click", (event) => {
+        if (event.target === els.overlay) closeOverlay();
+      });
+
+      document.addEventListener("keydown", (event) => {
+        if (!els.overlay.classList.contains("is-open")) return;
+        if (event.key === "Escape") {
+          event.preventDefault();
+          closeOverlay();
+        } else if (event.key === "Tab") {
+          event.preventDefault();
+          els.action.focus({ preventScroll: true });
+        }
+      });
+
+      updateClock();
+      window.setInterval(updateClock, 15000);
+    })();
+  </script>
+</body>
+</html>

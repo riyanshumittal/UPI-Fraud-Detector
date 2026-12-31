@@ -1,0 +1,17 @@
+{
+  "features": [
+    "amount",
+    "hour",
+    "is_new_device",
+    "is_vpn",
+    "is_active_call",
+    "is_vpa_pasted",
+    "app_switches",
+    "pause_sec",
+    "txn_count_10m",
+    "amt_zscore",
+    "is_new_payee"
+  ],
+  "iso_min": -0.7096886727765735,
+  "iso_max": -0.36693392394058966
+}
